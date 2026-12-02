@@ -4,18 +4,25 @@ import (
 	"fmt"
 )
 
+// High-level Forth implementation relying on Golang
+
 type Forth struct {
 	stack         stack
 	env           env
 	mode          mode
 	compileBuffer []expression
-	parameterFn   func(expression)
+    input         []expression
+    lastCreated   word
 }
 
 func NewForth() *Forth {
 	environment := env{}
 	for w := range builtIns {
 		environment[w] = function{isBuiltin: true}
+	}
+	for w, f := range builtInsImmediate {
+		environment[w] = function{isBuiltin: true, isImmediate: true}
+        builtIns[w] = f
 	}
 	return &Forth{
 		stack: stack{},
@@ -86,6 +93,15 @@ func (f *Forth) cut(index int) expression {
 	return e
 }
 
+func (f *Forth) takeInputExpression() expression {
+    if len(f.input) == 0 {
+        panic("empty input")
+    }
+    e, rst := f.input[0], f.input[1:]
+    f.input = rst
+    return e
+}
+
 type mode uint8
 
 const (
@@ -94,48 +110,54 @@ const (
 )
 
 func (f *Forth) run(program []expression) {
-	for _, e := range program {
-		switch f.mode {
-		case immediate:
-			f.eval(e)
-		case compile:
-			// todo: separate dict for immediate words?
-			if e.valueW == ";" {
-				f.eval(e)
-				continue
-			}
-			if e.valueW == "[" {
-				f.mode = immediate
-				continue
-			}
-			if e.valueW == "literal" {
-				f.compileBuffer = append(f.compileBuffer, f.pop())
-				continue
-			}
-			f.compileBuffer = append(f.compileBuffer, e)
-		}
+    f.input = program
+	for len(f.input) > 0 {
+        e := f.takeInputExpression()
+        f.eval(e)
 	}
 }
 
 func (f *Forth) eval(e expression) {
-	if f.parameterFn != nil {
-		f.parameterFn(e)
-		f.parameterFn = nil
-		return
+	switch f.mode {
+	case immediate:
+        if !f.evalWord(e) {
+            f.evalNum(e)
+        }
+	case compile:
+        fn, ok := f.env[e.valueW]
+        if !ok {
+            if e.kind != numberKind {
+	            panic(fmt.Sprintf("unknown word %s", e.valueW))
+            }
+		    f.compileBuffer = append(f.compileBuffer, e)
+            return
+        }
+        if fn.isImmediate {
+            f.evalWord(e)
+            return
+        }
+		f.compileBuffer = append(f.compileBuffer, e)
 	}
-	if e.kind == numberKind {
-		f.push(e)
-		return
+}
+
+func (f *Forth) evalNum(e expression) {
+	if e.kind != numberKind {
+	    panic(fmt.Sprintf("unknown word %s", e.valueW))
 	}
-	fn, ok := f.env[e.valueW]
-	if !ok {
-		panic(fmt.Sprintf("unknown word %s", e.valueW))
-	}
+	f.push(e)
+}
+
+func (f *Forth) evalWord(e expression) bool {
+    fn, ok := f.env[e.valueW]
+    if !ok {
+        return false
+    }
 	if fn.isBuiltin {
 		builtIns[e.valueW](f)
-		return
+		return true
 	}
 	for _, e := range fn.body {
 		f.eval(e)
 	}
+    return true
 }

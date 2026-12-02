@@ -95,9 +95,10 @@ func TestEmitQ(t *testing.T) {
 	}{
 		{input: ": emit-Q 81 emit ; emit-Q", want: "Q"},
 		{input: ": emit-Q [ char Q ] literal emit ; emit-Q", want: "Q"},
-		// TODO:
-		// : EMIT-Q   [CHAR] Q  EMIT ;
-		// : [CHAR]   CHAR  POSTPONE LITERAL ; IMMEDIATE
+        {input: ": emit-Q [char] Q emit ; emit-Q", want: "Q"},
+        // TODO: only works because [char] is defined in main
+        {input: ": [char] char postpone literal ; immediate"},
+        {input: ": emit-Q [char] Q emit ; emit-Q", want: "Q"},
 	} {
 		r, w, _ := os.Pipe()
 		os.Stdout = w

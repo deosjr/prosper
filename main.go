@@ -36,6 +36,7 @@ type env map[word]function
 
 type function struct {
 	isBuiltin bool
+    isImmediate bool
 	body      []expression
 }
 
@@ -81,24 +82,35 @@ var builtIns = map[word]func(*Forth){
 		}
 	},
 	"emit": func(f *Forth) { fmt.Printf("%c", f.popN()) },
-	"see":  func(f *Forth) { f.parameterFn = func(arg expression) {
+	"see":  func(f *Forth) {
+        arg := f.takeInputExpression()
 		w := arg.valueW
 		fmt.Printf(": %s", w)
 		for _, e := range f.env[word(w)].body {
 			fmt.Print(" ", e)
 		}
 		fmt.Print(" ;")
-	}},
-	"char": func(f *Forth) { f.parameterFn = func(arg expression) {
+	},
+	"char": func(f *Forth) {
+        arg := f.takeInputExpression()
 		f.push(expression{valueN: number(arg.valueW[0]), kind: numberKind})
-	}},
+	},
+    "immediate": func(f *Forth) {
+        w := f.lastCreated
+        fn := f.env[w]
+        fn.isImmediate = true
+        f.env[w] = fn
+    },
+}
 
-	// compile mode
+var builtInsImmediate = map[word]func(*Forth){
 	":": func(f *Forth) {
 		if f.mode == compile {
 			panic("already in compile mode")
 		}
 		f.mode = compile
+        e := f.takeInputExpression()
+        f.compileBuffer = append(f.compileBuffer, e)
 	},
 	";": func(f *Forth) {
 		if len(f.compileBuffer) < 2 {
@@ -111,12 +123,27 @@ var builtIns = map[word]func(*Forth){
 		decl := make([]expression, len(f.compileBuffer)-1)
 		copy(decl, f.compileBuffer[1:])
 		f.env[w.valueW] = function{body: decl}
+        f.lastCreated = w.valueW
 		f.compileBuffer = nil
 		f.mode = immediate
 	},
+    "[": func(f *Forth) { f.mode = immediate },
 	"]": func(f *Forth) { f.mode = compile },
+    "literal": func(f *Forth) {
+        f.compileBuffer = append(f.compileBuffer, f.pop())
+    },
+    "[char]": func(f *Forth) {
+        arg := f.takeInputExpression()
+        e := expression{valueN: number(arg.valueW[0]), kind: numberKind}
+        f.compileBuffer = append(f.compileBuffer, e)
+    },
+    "postpone": func(f *Forth) {
+        e := f.takeInputExpression()
+        f.compileBuffer = append(f.compileBuffer, e)
+    },
 }
 
+// this should move into forth.go probably
 func parseLine(input string) []expression {
 	var out []expression
 	var commentMode bool
